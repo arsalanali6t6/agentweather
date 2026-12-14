@@ -49,7 +49,7 @@ if ledger.empty:
     st.stop()
 
 issued = ledger["ts"].max()
-cur = ledger[ledger["ts"] == issued]
+cur = ledger[ledger["ts"] == issued].drop_duplicates(["target_ts", "metric"], keep="last")
 w = cur.pivot(index="target_ts", columns="metric", values="forecast").sort_index()
 w["rain_prob"] = (w["rain_event"] * 100).clip(0, 100)
 w["wind_dir"] = (np.degrees(np.arctan2(w["wind_sin"], w["wind_cos"])) + 360) % 360
