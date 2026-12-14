@@ -1,109 +1,179 @@
-# AgentWeather
+<div align="center">
 
-Serverless 24-hour forecasting of **AQI, temperature, precipitation (mm + rain probability), humidity, UV index and wind (speed + direction)** for Karachi, with a four-agent LangGraph layer (Forecast, Alert, Weather Report, Drift), full logging in the Hopsworks Feature Store, GitHub Actions automation and a Streamlit dashboard.
+# 🌦️ AgentWeather
 
-Design details: [`docs/DESIGN.md`](docs/DESIGN.md) · Report skeleton: [`docs/REPORT_TEMPLATE.md`](docs/REPORT_TEMPLATE.md)
+**Serverless 24-hour weather & air-quality forecasting for Karachi, powered by a team of LangGraph agents.**
+
+[![Live Dashboard](https://img.shields.io/badge/Live%20Dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://agentweather-arsalan6t6.streamlit.app/)
+[![Hourly Pipeline](https://github.com/arsalanali6t6/agentweather/actions/workflows/hourly.yml/badge.svg)](https://github.com/arsalanali6t6/agentweather/actions/workflows/hourly.yml)
+[![Training](https://github.com/arsalanali6t6/agentweather/actions/workflows/train.yml/badge.svg)](https://github.com/arsalanali6t6/agentweather/actions/workflows/train.yml)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Hopsworks](https://img.shields.io/badge/Feature%20Store-Hopsworks-1EB182)
+![LangGraph](https://img.shields.io/badge/Agents-LangGraph-1C3C3C)
+
+### 👉 [**Open the live dashboard**](https://agentweather-arsalan6t6.streamlit.app/)
+
+![Dashboard overview](docs/images/01-forecast.png)
+
+</div>
+
+---
+
+## Overview
+
+AgentWeather forecasts **six metrics 24 hours ahead** for Karachi, fully automated and with no servers to manage:
+
+| Metric | Output |
+|---|---|
+| Air Quality | US-EPA AQI |
+| Temperature | °C |
+| Precipitation | mm per hour **and** rain probability |
+| Humidity | % |
+| UV Index | index |
+| Wind | speed (km/h) **and** direction |
+
+Every hour a GitHub Actions job collects fresh data, stores it in a **Hopsworks Feature Store**, and runs a **LangGraph** graph of four agents that forecast, raise alerts, write a news-style weather report and watch for drift. Everything the agents do is logged and visible on the dashboard.
+
+## Screenshots
+
+| Forecast & report | Agent activity |
+|---|---|
+| ![Forecast](docs/images/01-forecast.png) | ![Agent activity](docs/images/02-agent-activity.png) |
+
+| Exploratory data analysis | Explainability (SHAP / LIME) |
+|---|---|
+| ![EDA](docs/images/03-eda.png) | ![Explainability](docs/images/04-explainability.png) |
+
+| Model leaderboard & drift monitoring | GitHub Actions automation |
+|---|---|
+| ![Monitoring](docs/images/05-monitoring.png) | ![Actions](docs/images/06-actions.png) |
+
+## Key features
+
+- **End-to-end ML pipeline**: hourly ingestion, fusion of three data sources, documented imputation, engineered time/rolling/rate-of-change features, historical backfill.
+- **Four model families per metric**: naive baseline, SARIMAX, Ridge, Random Forest and an LSTM (PyTorch), compared with RMSE, MAE and R² on a time-based split.
+- **Safe model promotion**: a newly trained model replaces the current one in the Model Registry only if it scores better.
+- **Agentic layer** (LangGraph) with shared state restored from the Feature Store between runs:
+  - **Forecast Agent**: 24-hour forecast for all targets, saved to a forecast ledger.
+  - **Alert Agent**: fixed hazard rules plus LLM-written messages for the general public, sensitive groups and outdoor workers.
+  - **Weather Report Agent**: news-style report after a new alert and once a day.
+  - **Drift Agent**: data drift (PSI) and model drift (live error vs validation error); opens a GitHub issue and triggers retraining.
+- **Resilient by design**: every LLM call has a model fallback and a deterministic template fallback; one failing agent never stops the pipeline.
+- **Full observability**: forecast ledger, LLM call log (prompt, response, latency, status), failure log, drift log and an agent decision log, all in the Feature Store.
+- **Explainable**: SHAP (global) and LIME (local) attributions per target.
+- **Automated CI/CD**: hourly pipeline, daily training, drift-triggered training, unit tests on every push.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Sources
+    OW[OpenWeather]
+    AQ[AQICN]
+    OM[Open-Meteo]
+  end
+  subgraph GH[GitHub Actions]
+    H[Hourly pipeline]
+    T[Training: daily + on drift]
+  end
+  subgraph HW[Hopsworks]
+    RAW[(raw_observations)]
+    FEAT[(weather_features)]
+    LOGS[(ledger / call log / failures / drift / alerts / reports)]
+    REG[[Model Registry]]
+  end
+  OW --> H
+  AQ --> H
+  OM --> H
+  H --> RAW --> FEAT
+  FEAT --> T --> REG
+  subgraph G[LangGraph - runs every hour]
+    F[Forecast Agent] --> A[Alert Agent] --> R[Weather Report Agent] --> D[Drift Agent]
+  end
+  REG --> F
+  FEAT --> F
+  G --> LOGS
+  D -->|drift detected| T
+  D -->|GitHub issue| TEAM((Team))
+  LOGS --> UI[Streamlit dashboard]
+  FEAT --> UI
+```
+
+## Data sources
+
+| Source | Used for |
+|---|---|
+| [OpenWeather](https://openweathermap.org/api) | temperature, humidity, pressure, wind, cloud cover, rain, pollutant concentrations |
+| [AQICN](https://aqicn.org/api/) | station-measured AQI (Karachi US Consulate) |
+| [Open-Meteo](https://open-meteo.com/) | UV index and weather history for the backfill |
+
+Sources are fused into one record per hour (averaging, source priority, or kept as separate columns). Gaps are imputed with a documented strategy and flagged. Details in [`docs/DESIGN.md`](docs/DESIGN.md).
+
+## Results
+
+First training run (336 validation hours, time-based split):
+
+| | |
+|---|---|
+| Model-level score (mean of champion RMSE ÷ naive RMSE) | **0.79**, i.e. about 21 % lower error than the "same as 24 h ago" baseline |
+| Champions | SARIMAX (AQI, temperature, precipitation, rain probability, humidity, wind speed), Random Forest (UV), LSTM (wind direction sin), Ridge (wind direction cos) |
+
+The score and per-metric comparison update after every training run on the dashboard's **Monitoring** tab.
+
+## Repository structure
 
 ```
-OpenWeather + AQICN + Open-Meteo ──► feature pipeline (hourly) ──► Hopsworks Feature Store
-                                                                        │
-                    training (daily / on drift) ◄───────────────────────┤
-                         │  SARIMAX · Ridge · RF · LSTM vs naive        │
-                         ▼                                              ▼
-                  Model Registry ──► LangGraph: Forecast → Alert → Report → Drift ──► logs (ledger, calls, failures, drift)
-                                                                        │
-                                                         Streamlit dashboard (reads the store)
+agentweather/
+├── src/agentweather/
+│   ├── sources.py            # OpenWeather / AQICN / Open-Meteo clients
+│   ├── transform.py          # fusion, imputation, features, targets
+│   ├── feature_pipeline.py   # hourly pipeline
+│   ├── backfill.py           # historical backfill
+│   ├── models.py, train.py   # SARIMAX / Ridge / RF / LSTM, evaluation, registry
+│   ├── forecast.py           # inference
+│   ├── agents.py             # the 4 LangGraph agents
+│   ├── rules.py, llm.py, drift.py
+│   └── hops.py               # Hopsworks helpers and log buffer
+├── dashboard/app.py          # Streamlit app
+├── .github/workflows/        # hourly-pipeline, train, tests
+├── scripts/                  # check_keys.py, agent_stats.py
+├── tests/                    # pytest suite
+└── docs/                     # design, setup guide, report
 ```
 
-## 1. One-time setup (Windows, PowerShell, VS Code)
+## Quick start
 
-You need Python **3.11** (not 3.12+/3.14: PyTorch/Hopsworks wheels).
-
-```powershell
+```bash
+git clone https://github.com/arsalanali6t6/agentweather.git
 cd agentweather
-py -3.11 -m venv .venv
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass     # only for this window
-.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install "hopsworks[python]>=4.2"           # first, so it fixes protobuf/pandas versions
+python -m venv .venv            # Python 3.11
+pip install "hopsworks[python]>=4.2" deltalake
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-dev.txt
 pip install -e .
+pytest -q                       # 8 tests, no network needed
 ```
 
-### API keys (all free)
+Then set your API keys and run, in order: `backfill` → `train` → `feature_pipeline` → `run_agents`.
+The complete step-by-step guide (keys, Windows notes, GitHub secrets, dashboard deployment, troubleshooting) is in **[`docs/SETUP.md`](docs/SETUP.md)**.
 
-| Service | Where | Notes |
-|---|---|---|
-| OpenWeather | https://home.openweathermap.org/api_keys | Free plan: current weather + air pollution (current/history/forecast). A new key can take up to ~2 h to activate. |
-| AQICN | https://aqicn.org/data-platform/token/ | Instant by email. |
-| Hopsworks | https://app.hopsworks.ai → Account settings → API keys | Free serverless project. Create a key with Project + Feature Store + Model Registry + Jobs scopes. |
-| Groq | https://console.groq.com/keys | Free LLM API. |
-| Open-Meteo | none | Supplies UV and weather history. |
+## Documentation
 
-```powershell
-copy .env.example .env      # fill it in, then load it into this terminal:
-Get-Content .env | ForEach-Object { if ($_ -match '^\s*([^#=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), 'Process') } }
-python scripts/check_keys.py       # every line must say OK; it also lists Karachi AQICN stations
-```
+- [`docs/DESIGN.md`](docs/DESIGN.md): architecture, schemas, imputation, modelling, alert rules, drift definition, risks
+- [`docs/SETUP.md`](docs/SETUP.md): installation, configuration, deployment, troubleshooting
+- [`docs/REPORT.md`](docs/REPORT.md): project report (data sources, imputation, models, issues and fixes, agent performance)
 
-If `check_keys` lists stations, pick the best one (e.g. a US Consulate / city monitor) and put `AQICN_STATION=@<uid>` in `.env`.
+## Tech stack
 
-## 2. Build the data and models (run once, in order)
+Python 3.11 · pandas · scikit-learn · statsmodels · PyTorch · SHAP · LIME · LangGraph · Groq LLM API · Hopsworks (Feature Store and Model Registry) · GitHub Actions · Streamlit · Plotly
 
-```powershell
-pytest -q                                   # sanity: 6 tests, no network needed
-python -m agentweather.backfill --days 90   # 90 days of history -> raw_observations + weather_features
-python -m agentweather.train                # trains 5 model types per target, registers the champion bundle
-python -m agentweather.feature_pipeline     # one live hourly run
-python -m agentweather.run_agents           # forecast -> alerts -> report -> drift, all logged
-```
+## Limitations
 
-Check in the Hopsworks UI (Feature Store → Feature Groups) that these exist: `raw_observations`, `weather_features`, `forecast_ledger`, `agent_call_log`, `failure_log`, `alerts_log`, `weather_reports`, `drift_log`, `agent_decisions`, `model_metrics`, `explainability`; and under Model Registry: `agentweather_forecaster`.
+- AQICN has no history endpoint, so backfilled AQI is derived from OpenWeather PM2.5/PM10 while live AQI comes from the AQICN station; as live data accumulates, retraining relies more on measured values.
+- Only a few months of history are available at launch, so seasonal drift is expected and monitored by the Drift Agent.
+- GitHub may delay scheduled workflows by a few minutes; missed hours are imputed.
 
-Run the dashboard locally:
+## Author
 
-```powershell
-pip install -r dashboard/requirements.txt
-streamlit run dashboard/app.py          # needs HOPSWORKS_API_KEY in the environment
-```
-
-## 3. Automate (GitHub Actions)
-
-1. Create a **public** GitHub repo (unlimited Actions minutes) and push this folder. `.env` is git-ignored.
-2. Repo → Settings → Secrets and variables → Actions → add secrets: `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT`, `OPENWEATHER_API_KEY`, `AQICN_TOKEN`, `GROQ_API_KEY` (optional `TEAM_WEBHOOK_URL`). Optional variable: `AQICN_STATION`.
-3. Repo → Settings → Actions → General → Workflow permissions → *Read and write permissions*.
-4. Actions tab → enable workflows. Run **hourly-pipeline** and **train** once manually (*Run workflow*) and confirm they are green.
-
-Schedules: `hourly-pipeline` every hour (features + agents), `train` daily 02:30 Karachi time and whenever the Drift Agent dispatches it.
-
-## 4. Deploy the dashboard (free)
-
-https://share.streamlit.io → New app → your repo, branch `main`, main file `dashboard/app.py`, Advanced settings → Python 3.11 and Secrets:
-
-```toml
-HOPSWORKS_API_KEY = "..."
-HOPSWORKS_PROJECT = "..."
-```
-
-Streamlit Cloud installs `dashboard/requirements.txt` (it lives next to `app.py`). Make the app public (Share → *Public*), then put the URL in the top of this README and in the submission form.
-
-## 5. Before you submit
-
-- [ ] Hourly workflow ran green for several days; `forecast_ledger` has days of rows
-- [ ] Dashboard URL opens in a private window without login
-- [ ] `python scripts/agent_stats.py` numbers pasted into the report (`docs/REPORT_TEMPLATE.md` → `docs/REPORT.md`)
-- [ ] At least one failed LLM call and one drift event are visible (test by temporarily setting a bad `GROQ_API_KEY` in a manual run; restore it afterwards)
-- [ ] No secrets in git history (`git log -p | findstr /i key`)
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| `401` from OpenWeather | key not active yet (wait up to 2 h) |
-| `hopsworks.login` hangs/fails | wrong key scopes or project name; set `HOPSWORKS_PROJECT` |
-| `protobuf` / `pandas` conflict on install | install `hopsworks[python]` first, in a fresh venv |
-| Features FG read returns empty right after insert | materialisation job still running; pipelines use `wait_for_job=True`, wait 1-2 min and retry |
-| `raw_observations is empty` | run `agentweather.backfill` first |
-| LLM model not found | models get retired; set `GROQ_MODEL` / `GROQ_FALLBACK_MODEL` (list: `check_keys.py`) |
-| Scheduled workflow didn't run | GitHub delays/skips crons on busy hours; use *Run workflow* to catch up (gaps are imputed) |
+**Arsalan Ali** · [GitHub @arsalanali6t6](https://github.com/arsalanali6t6)
+Built as the Data Sciences project for the 10Pearls Shine program.
