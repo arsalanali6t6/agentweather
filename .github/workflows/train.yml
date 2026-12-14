@@ -1,0 +1,35 @@
+name: train
+on:
+  schedule:
+    - cron: "30 21 * * *"        # daily 21:30 UTC = 02:30 Karachi
+  workflow_dispatch:             # also fired by the Drift Agent
+    inputs:
+      reason:
+        description: "Why is training running?"
+        required: false
+        default: "manual"
+concurrency:
+  group: train
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+          pip install -e .
+      - name: Train, evaluate, register if better
+        run: python -m agentweather.train
