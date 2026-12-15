@@ -68,7 +68,7 @@ def forecast_agent(s, ctx):
         prior["last_report"] = r["ts"].max()
     d = hops.read("drift_log")
     if len(d):
-        acted = d[d["action"].str.contains("train", na=False)]
+        acted = d[d["action"].str.contains("dispatch:204", na=False)]
         prior["last_drift_action"] = acted["ts"].max() if len(acted) else None
     return {"now": now, "feats": feats, "wide": F.to_wide(long), "bundle_meta": bundle.meta, "prior": prior}
 
