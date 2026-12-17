@@ -42,9 +42,16 @@ def main():
     raw = hops.read("raw_observations")
     if len(raw) == 0:
         raise SystemExit("raw_observations is empty - run backfill first")
+    # include this hour's row even if Hopsworks has not materialised it yet
+    raw = pd.concat([raw, pd.DataFrame([row])[RAW_COLS]], ignore_index=True)
+    raw["ts"] = pd.to_datetime(raw["ts"], utc=True)
+    raw = raw.drop_duplicates("ts", keep="last")
     raw = raw[raw["ts"] >= now - pd.Timedelta(hours=WINDOW_H)]
     feats = build_feature_frame(raw).tail(UPSERT_H)
     hops.insert("weather_features", feats, wait=True)
+    lag_h = (now - feats["ts"].max()) / pd.Timedelta(hours=1)
+    if lag_h > 3:
+        raise SystemExit(f"STALE DATA: newest feature row is {lag_h:.0f}h old")
     log.info("features written: %d rows, latest %s, imputed rows in window: %d",
              len(feats), feats["ts"].max(), int(feats["imputed"].sum()))
 
