@@ -14,7 +14,10 @@ if len(calls):
     g = calls.groupby("agent").agg(calls=("status", "size"), success=("status", lambda s: (s == "ok").mean()),
                                    p50_ms=("latency_ms", "median"), p95_ms=("latency_ms", lambda s: s.quantile(.95)))
     show("LLM calls per agent", g.round(2))
-    show("LLM failures by error", fails.groupby(["agent", "source", "error"]).size().rename("n").to_frame())
+    if len(fails):
+        show("LLM failures by error", fails.groupby(["agent", "source", "error"]).size().rename("n").to_frame())
+    else:
+        show("LLM failures by error", fails)
 if len(reports):
     show("Reports by author", reports["source"].value_counts().to_frame("n"))
 if len(alerts):
