@@ -1,0 +1,23 @@
+name: agent-stats
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install "hopsworks[python]>=5.2,<5.3" deltalake pandas
+          pip install -e . --no-deps
+      - run: |
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          python scripts/agent_stats.py | tee -a $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
