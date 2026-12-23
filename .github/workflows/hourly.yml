@@ -1,7 +1,7 @@
 name: hourly-pipeline
 on:
   schedule:
-    - cron: "23 5,17 * * *"          # every hour at :07 (GitHub may delay scheduled runs by a few minutes) Run pipeline twice a day to stay within free budget
+    - cron: "23 5 * * *"          # every hour at :07 (GitHub may delay scheduled runs by a few minutes) Run pipeline ONCE IN  a day to stay within free budget
   workflow_dispatch:
 concurrency:
   group: hourly-pipeline
