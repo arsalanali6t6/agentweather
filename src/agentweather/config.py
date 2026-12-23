@@ -26,7 +26,7 @@ DRIFT_FEATURES = ["aqi", "pm25", "pm10", "temp_c", "humidity", "pressure", "wind
 PSI_THRESHOLD = 0.25          # > 0.25 is conventionally "major shift"
 MODEL_DRIFT_RATIO = 1.5       # recent MAE / validation MAE
 MODEL_DRIFT_MIN_PAIRS = 24
-DRIFT_COOLDOWN_H = 24         # at most one team alert + retrain per day
+DRIFT_COOLDOWN_H = 240         # at most one team alert + retrain per day
 
 # LLM (Groq, OpenAI-compatible endpoint)
 LLM_MODELS = [os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
