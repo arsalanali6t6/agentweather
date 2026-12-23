@@ -1,7 +1,7 @@
 name: train
 on:
   schedule:
-    - cron: "30 21 * * *"        # daily 21:30 UTC = 02:30 Karachi
+    - cron: "30 21 * * 0"        #Train weekly to save compute 21:30 UTC = 02:30 Karachi
   workflow_dispatch:             # also fired by the Drift Agent
     inputs:
       reason:
